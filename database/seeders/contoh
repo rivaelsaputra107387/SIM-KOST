@@ -1,0 +1,272 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\User;
+use App\Models\Property;
+use App\Models\PropertyImage;
+use App\Models\Amenity;
+use App\Models\Booking;
+use App\Models\Payment;
+use App\Models\PaymentAccount;
+use App\Models\UserProfile;
+use App\Models\Review;
+use App\Models\Notification;
+use App\Models\Invoice;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\Hash;
+
+class DatabaseSeeder extends Seeder
+{
+    /**
+     * Seed the application's database.
+     *
+     * @return void
+     */
+    public function run()
+    {
+        // 1. Create Default Admin and User
+        $admin = User::factory()->create([
+            'name' => 'Admin',
+            'email' => 'admin@gmail.com',
+            'role' => User::ROLES['Admin'],
+            'password' => Hash::make('password'),
+        ]);
+
+        $defaultUser = User::factory()->create([
+            'name' => 'User',
+            'email' => 'user@gmail.com',
+            'role' => User::ROLES['User'],
+            'password' => Hash::make('password'),
+        ]);
+
+        // 2. Create Additional Users (3 admins, 8 regular users)
+        $additionalAdmins = User::factory(3)->admin()->create();
+        $regularUsers = User::factory(8)->user()->create();
+
+        // Combine all users
+        $allUsers = collect([$admin, $defaultUser])->merge($additionalAdmins)->merge($regularUsers);
+        $adminUsers = $allUsers->where('role', User::ROLES['Admin']);
+        $normalUsers = $allUsers->where('role', User::ROLES['User']);
+
+        // 3. Create User Profiles for regular users
+        $normalUsers->each(function ($user) {
+            UserProfile::factory()->create(['user_id' => $user->id]);
+        });
+
+        // Create some complete profiles
+        UserProfile::factory(3)->complete()->create([
+            'user_id' => $normalUsers->random()->id
+        ]);
+
+        // 4. Create Payment Accounts
+        $paymentAccounts = PaymentAccount::factory(5)->active()->create();
+
+        // 5. Create Amenities
+        $amenities = Amenity::factory(15)->create();
+
+        // 6. Create Properties
+        $properties = collect();
+
+        // Create different types of properties
+        $roomProperties = Property::factory(8)->room()->available()->create([
+            'created_by' => $adminUsers->random()->id
+        ]);
+
+        $houseProperties = Property::factory(5)->house()->available()->create([
+            'created_by' => $adminUsers->random()->id
+        ]);
+
+        $boardingProperties = Property::factory(4)->boardingHouse()->available()->create([
+            'created_by' => $adminUsers->random()->id
+        ]);
+
+        // Create some booked and maintenance properties
+        $bookedProperties = Property::factory(3)->booked()->create([
+            'created_by' => $adminUsers->random()->id
+        ]);
+
+        $maintenanceProperties = Property::factory(2)->maintenance()->create([
+            'created_by' => $adminUsers->random()->id
+        ]);
+
+        $properties = $roomProperties->merge($houseProperties)
+                                   ->merge($boardingProperties)
+                                   ->merge($bookedProperties)
+                                   ->merge($maintenanceProperties);
+
+        // 7. Create Property Images
+        $properties->each(function ($property) {
+            // Create 1 primary image
+            PropertyImage::factory()->primary()->create([
+                'property_id' => $property->id
+            ]);
+
+            // Create 2-4 additional images
+            PropertyImage::factory(rand(2, 4))->create([
+                'property_id' => $property->id
+            ]);
+        });
+
+        // 8. Attach Amenities to Properties
+        $properties->each(function ($property) use ($amenities) {
+            $randomAmenities = $amenities->random(rand(3, 8));
+            $property->amenities()->attach($randomAmenities->pluck('id'));
+        });
+
+        // 9. Create Bookings
+        $bookings = collect();
+
+        // Create confirmed bookings
+        $confirmedBookings = Booking::factory(12)->confirmed()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->where('status', 'available')->random()->id
+        ]);
+
+        // Create pending bookings
+        $pendingBookings = Booking::factory(5)->pending()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->where('status', 'available')->random()->id
+        ]);
+
+        // Create completed bookings
+        $completedBookings = Booking::factory(8)->completed()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->random()->id
+        ]);
+
+        // Create cancelled bookings
+        $cancelledBookings = Booking::factory(3)->cancelled()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->random()->id
+        ]);
+
+        $bookings = $confirmedBookings->merge($pendingBookings)
+                                    ->merge($completedBookings)
+                                    ->merge($cancelledBookings);
+
+        // 10. Create Payments
+        $confirmedBookings->each(function ($booking) use ($paymentAccounts, $adminUsers) {
+            // Create 1-3 payments per confirmed booking
+            $paymentCount = rand(1, 3);
+
+            for ($i = 0; $i < $paymentCount; $i++) {
+                $payment = Payment::factory()->create([
+                    'booking_id' => $booking->id,
+                    'payment_account_id' => $paymentAccounts->random()->id,
+                    'amount' => $booking->property->monthly_price,
+                ]);
+
+                // 70% chance to be verified
+                if (rand(1, 100) <= 70) {
+                    $payment->update([
+                        'status' => 'verified',
+                        'verified_by' => $adminUsers->random()->id,
+                        'verified_at' => now()->subDays(rand(1, 30))
+                    ]);
+                }
+            }
+        });
+
+        // Create some pending payments
+        Payment::factory(8)->pending()->create([
+            'booking_id' => $confirmedBookings->random()->id,
+            'payment_account_id' => $paymentAccounts->random()->id,
+        ]);
+
+        // Create some rejected payments
+        Payment::factory(3)->rejected()->create([
+            'booking_id' => $confirmedBookings->random()->id,
+            'payment_account_id' => $paymentAccounts->random()->id,
+            'verified_by' => $adminUsers->random()->id,
+        ]);
+
+        // 11. Create Invoices
+        $confirmedBookings->each(function ($booking) {
+            Invoice::factory()->create([
+                'booking_id' => $booking->id,
+                'user_id' => $booking->user_id,
+                'total_amount' => $booking->total_price,
+            ]);
+        });
+
+        // Create some unpaid and overdue invoices
+        Invoice::factory(5)->unpaid()->create([
+            'booking_id' => $confirmedBookings->random()->id,
+            'user_id' => $normalUsers->random()->id,
+        ]);
+
+        Invoice::factory(3)->overdue()->create([
+            'booking_id' => $confirmedBookings->random()->id,
+            'user_id' => $normalUsers->random()->id,
+        ]);
+
+        // 12. Create Reviews
+        $completedBookings->each(function ($booking) {
+            // 80% chance to have a review
+            if (rand(1, 100) <= 80) {
+                Review::factory()->published()->create([
+                    'user_id' => $booking->user_id,
+                    'property_id' => $booking->property_id,
+                    'booking_id' => $booking->id,
+                ]);
+            }
+        });
+
+        // Create some excellent and poor reviews
+        Review::factory(5)->excellent()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->random()->id,
+            'booking_id' => $completedBookings->random()->id,
+        ]);
+
+        Review::factory(2)->poor()->create([
+            'user_id' => $normalUsers->random()->id,
+            'property_id' => $properties->random()->id,
+            'booking_id' => $completedBookings->random()->id,
+        ]);
+
+        // 13. Create Notifications
+        // Create notifications for all users
+        $normalUsers->each(function ($user) {
+            // Create 3-8 notifications per user
+            $notificationCount = rand(3, 8);
+
+            Notification::factory($notificationCount)->create([
+                'user_id' => $user->id,
+            ]);
+
+            // Create some unread notifications
+            Notification::factory(2)->unread()->create([
+                'user_id' => $user->id,
+            ]);
+        });
+
+        // Create specific notification types
+        Notification::factory(5)->warning()->create([
+            'user_id' => $normalUsers->random()->id,
+        ]);
+
+        Notification::factory(8)->success()->create([
+            'user_id' => $normalUsers->random()->id,
+        ]);
+
+        Notification::factory(3)->danger()->create([
+            'user_id' => $normalUsers->random()->id,
+        ]);
+
+        echo "Database seeded successfully!\n";
+        echo "Created:\n";
+        echo "- Users: " . User::count() . " (Admins: " . User::where('role', User::ROLES['Admin'])->count() . ", Regular: " . User::where('role', User::ROLES['User'])->count() . ")\n";
+        echo "- Properties: " . Property::count() . "\n";
+        echo "- Property Images: " . PropertyImage::count() . "\n";
+        echo "- Amenities: " . Amenity::count() . "\n";
+        echo "- Bookings: " . Booking::count() . "\n";
+        echo "- Payments: " . Payment::count() . "\n";
+        echo "- Payment Accounts: " . PaymentAccount::count() . "\n";
+        echo "- User Profiles: " . UserProfile::count() . "\n";
+        echo "- Reviews: " . Review::count() . "\n";
+        echo "- Notifications: " . Notification::count() . "\n";
+        echo "- Invoices: " . Invoice::count() . "\n";
+    }
+}

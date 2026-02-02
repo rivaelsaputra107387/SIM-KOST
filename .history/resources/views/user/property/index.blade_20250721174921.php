@@ -1,0 +1,156 @@
+<x-app-layout title="Jelajahi Properti">
+    <div class="container">
+        <div class="az-content-body">
+            <div class="az-dashboard-one-title">
+                <div>
+                    <h2 class="az-dashboard-title">Jelajahi Properti</h2>
+                    <p class="az-dashboard-text">Temukan properti sewa yang sempurna untuk Anda</p>
+                </div>
+            </div>
+
+            <div class="row">
+                <!-- Property Listing -->
+                <div class="col-md-9">
+                    @if($properties->count() > 0)
+                        <div class="row">
+                            @foreach($properties as $property)
+                                <div class="col-md-4 mb-4">
+                                    <div class="card h-100">
+                                        <div class="position-relative">
+                                            @if($property->images->isNotEmpty())
+                                                <img src="{{ asset('storage/' . $property->images->where('is_primary', true)->first()->image_path) }}"
+                                                    class="card-img-top" alt="{{ $property->name }}"
+                                                    style="height: 180px; object-fit: cover;">
+                                            @else
+                                                <div class="bg-light text-center py-5" style="height: 180px;">
+                                                    <i class="typcn typcn-image-outline" style="font-size: 48px;"></i>
+                                                    <p class="mb-0">Tidak Ada Gambar</p>
+                                                </div>
+                                            @endif
+                                            </div>
+                                        </div>
+                                        <div class="card-body">
+                                            <h5 class="card-title">
+                                                <a href="{{ route('user.properties.show', $property->id) }}" class="text-dark">
+                                                    {{ $property->name }}
+                                                </a>
+                                            </h5>
+                                            <p class="card-text text-muted mb-1">
+                                                <i class="typcn typcn-location"></i> {{ $property->city }}
+                                            </p>
+                                            <p class="card-text mb-1">
+                                                <strong>{{ number_format($property->monthly_price) }} / bulan</strong>
+                                            </p>
+                                            <div class="d-flex justify-content-between text-muted small mb-2">
+                                                <span><i class="typcn typcn-home"></i> {{ $property->type }}</span>
+                                                <span><i class="typcn typcn-chart-area"></i> {{ $property->size }} m²</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between text-muted small mb-3">
+                                                <span><i class="typcn typcn-user"></i> {{ $property->bedrooms }} kamar</span>
+                                                <span><i class="typcn typcn-weather-shower"></i> {{ $property->bathrooms }} kamar mandi</span>
+                                            </div>
+
+                                            <!-- Rating -->
+                                            <div class="d-flex align-items-center">
+                                                <div class="star-rating mr-2">
+                                                    @for($i = 1; $i <= 5; $i++)
+                                                        @if($i <= round($property->average_rating))
+                                                            <i class="typcn typcn-star-full-outline text-warning"></i>
+                                                        @else
+                                                            <i class="typcn typcn-star-outline text-muted"></i>
+                                                        @endif
+                                                    @endfor
+                                                </div>
+                                                <small class="text-muted">
+                                                    {{ number_format($property->average_rating, 1) }}
+                                                    ({{ $property->reviews_count }})
+                                                </small>
+                                            </div>
+                                        </div>
+                                        <div class="card-footer bg-white border-top-0">
+                                            <div class="d-flex justify-content-between">
+                                                <a href="{{ route('user.properties.show', $property->id) }}"
+                                                    class="btn btn-sm btn-outline-primary">Lihat Detail</a>
+                                                @if($property->status === 'available')
+                                                    <a href="{{ route('user.properties.availability', $property->id) }}"
+                                                        class="btn btn-sm btn-primary">Cek Ketersediaan</a>
+                                                @endif
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+
+                        <!-- Pagination -->
+                        <div class="d-flex justify-content-center mt-4">
+                            {{ $properties->appends(request()->query())->links() }}
+                        </div>
+                    @else
+                        <div class="card">
+                            <div class="card-body text-center py-5">
+                                <i class="typcn typcn-home-outline" style="font-size: 64px;"></i>
+                                <h4 class="mt-3">Tidak ada properti ditemukan</h4>
+                                <p class="text-muted">Coba sesuaikan pencarian atau kriteria filter Anda</p>
+                                <a href="{{ route('user.properties.index') }}" class="btn btn-outline-primary mt-3">
+                                    Reset Filter
+                                </a>
+                            </div>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Property comparison functionality
+            const compareItems = [];
+            const compareLimit = 3;
+            const compareCheckboxes = document.querySelectorAll('.compare-property');
+            const compareBtn = document.getElementById('compareBtn');
+            const compareCount = document.getElementById('compareCount');
+            const compareForm = document.getElementById('compareForm');
+            const compareItemsContainer = document.getElementById('compareItems');
+
+            compareCheckboxes.forEach(checkbox => {
+                checkbox.addEventListener('change', function() {
+                    const propertyId = parseInt(this.dataset.id);
+
+                    if (this.checked) {
+                        // Check if we've reached the limit
+                        if (compareItems.length >= compareLimit) {
+                            alert(`Anda dapat membandingkan maksimal ${compareLimit} properti sekaligus.`);
+                            this.checked = false;
+                            return;
+                        }
+
+                        // Add to compare list
+                        compareItems.push(propertyId);
+                    } else {
+                        // Remove from compare list
+                        const index = compareItems.indexOf(propertyId);
+                        if (index > -1) {
+                            compareItems.splice(index, 1);
+                        }
+                    }
+
+                    // Update counter and button state
+                    compareCount.textContent = compareItems.length;
+                    compareBtn.disabled = compareItems.length < 2;
+
+                    // Update form inputs
+                    compareItemsContainer.innerHTML = '';
+                    compareItems.forEach(id => {
+                        const input = document.createElement('input');
+                        input.type = 'hidden';
+                        input.name = 'properties[]';
+                        input.value = id;
+                        compareItemsContainer.appendChild(input);
+                    });
+                });
+            });
+        });
+    </script>
+</x-app-layout>
